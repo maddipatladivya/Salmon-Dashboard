@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Columbia Basin Salmon Dashboard</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    /* ── Reset & Base ─────────────────────────────── */
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: Arial, sans-serif;
+      background: #f4f7fb;
+      color: #1a1a2e;
+    }
+
+    /* ── Header ───────────────────────────────────── */
+    header {
+      background: #1F3864;
+      color: white;
+      padding: 16px 32px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    header h1 {
+      font-size: 20px;
+      font-weight: bold;
+    }
+
+    header p {
+      font-size: 13px;
+      opacity: 0.8;
+      margin-top: 2px;
+    }
+
+    /* ── Controls ─────────────────────────────────── */
+    .controls {
+      background: white;
+      padding: 16px 32px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: flex-end;
+      border-bottom: 1px solid #dde3ed;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .control-group label {
+      font-size: 12px;
+      font-weight: bold;
+      color: #1F3864;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    /* ADA: all form controls have visible labels */
+    select, input[type="date"] {
+      padding: 8px 12px;
+      border: 1.5px solid #c0cfe0;
+      border-radius: 4px;
+      font-size: 14px;
+      color: #1a1a2e;
+      background: white;
+      min-width: 180px;
+      cursor: pointer;
+    }
+
+    /* ADA: visible focus indicator */
+    select:focus, input[type="date"]:focus, button:focus {
+      outline: 2px solid #2E75B6;
+      outline-offset: 2px;
+    }
+
+    button {
+      padding: 8px 24px;
+      background: #2E75B6;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      font-size: 14px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    button:hover { background: #1F5C9A; }
+
+    /* ── Error message ────────────────────────────── */
+    /* ADA: specific error messages */
+    #error-msg {
+      display: none;
+      background: #fdecea;
+      color: #c00000;
+      padding: 8px 16px;
+      margin: 12px 32px 0;
+      border-left: 4px solid #c00000;
+      border-radius: 4px;
+      font-size: 13px;
+    }
+
+    /* ── Main content ─────────────────────────────── */
+    main {
+      padding: 24px 32px;
+      display: grid;
+      gap: 24px;
+    }
+
+    /* ── Chart cards ──────────────────────────────── */
+    .card {
+      background: white;
+      border-radius: 8px;
+      padding: 20px 24px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.07);
+    }
+
+    .card h2 {
+      font-size: 16px;
+      color: #1F3864;
+      margin-bottom: 4px;
+    }
+
+    .card .subtitle {
+      font-size: 12px;
+      color: #666;
+      margin-bottom: 16px;
+    }
+
+    /* ── Chart container ──────────────────────────── */
+    .chart-container {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    svg { display: block; }
+
+    /* ── D3 styles ────────────────────────────────── */
+    .axis text {
+      font-size: 11px;
+      fill: #404040;
+      font-family: Arial, sans-serif;
+    }
+
+    .axis line, .axis path {
+      stroke: #ccc;
+    }
+
+    .grid line {
+      stroke: #eee;
+      stroke-dasharray: 2,2;
+    }
+
+    .chart-line {
+      fill: none;
+      stroke-width: 2;
+    }
+
+    /* Threshold line — 20°C critical for Chinook */
+    .threshold-line {
+      stroke: #C00000;
+      stroke-width: 1.5;
+      stroke-dasharray: 8, 4;
+      fill: none;
+    }
+
+    .threshold-label {
+      fill: #C00000;
+      font-size: 11px;
+      font-family: Arial, sans-serif;
+    }
+
+    /* ── Tooltip ──────────────────────────────────── */
+    /* ADA: role=tooltip, aria-live=polite */
+    #tooltip {
+      display: none;
+      position: fixed;
+      background: white;
+      border: 1px solid #c0cfe0;
+      border-radius: 4px;
+      padding: 10px 14px;
+      font-size: 13px;
+      pointer-events: none;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+      z-index: 1000;
+      max-width: 200px;
+    }
+
+    #tooltip .tip-date {
+      font-weight: bold;
+      color: #1F3864;
+      margin-bottom: 4px;
+    }
+
+    /* ── Legend ───────────────────────────────────── */
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-top: 12px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: #404040;
+    }
+
+    .legend-line {
+      width: 24px;
+      height: 2px;
+      flex-shrink: 0;
+    }
+
+    /* ── Data table (ADA alternative) ────────────── */
+    /* ADA: table alternative for every chart */
+    .data-table-toggle {
+      margin-top: 12px;
+      font-size: 12px;
+      color: #2E75B6;
+      cursor: pointer;
+      background: none;
+      border: none;
+      padding: 0;
+      text-decoration: underline;
+    }
+
+    .data-table {
+      display: none;
+      margin-top: 8px;
+      overflow-x: auto;
+    }
+
+    .data-table table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    .data-table th {
+      background: #1F3864;
+      color: white;
+      padding: 6px 10px;
+      text-align: left;
+    }
+
+    .data-table td {
+      padding: 5px 10px;
+      border-bottom: 1px solid #eee;
+    }
+
+    .data-table tr:nth-child(even) td {
+      background: #f8f9fc;
+    }
+
+    /* ── Loading state ────────────────────────────── */
+    .loading {
+      text-align: center;
+      padding: 40px;
+      color: #666;
+      font-size: 14px;
+    }
+
+    /* ── Stats bar ────────────────────────────────── */
+    .stats-bar {
+      display: flex;
+      gap: 24px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    .stat {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .stat-label {
+      font-size: 11px;
+      color: #888;
+      text-transform: uppercase;
+    }
+
+    .stat-value {
+      font-size: 18px;
+      font-weight: bold;
+      color: #1F3864;
+    }
+
+    .stat-value.warning { color: #C00000; }
+  </style>
+</head>
+
+<body>
+
+<!-- ADA: ARIA landmark for screen readers -->
+<header role="banner">
+  <div>
+    <h1> Columbia Basin Salmon Dashboard</h1>
+    <p>River Flow · Water Temperature · Fish Passage — Columbia River DART Data</p>
+  </div>
+</header>
+
+<!-- ADA: all controls have labels, native HTML elements -->
+<nav class="controls" role="navigation" aria-label="Dashboard filters">
+
+  <div class="control-group">
+    <label for="locationSelect">Dam Location</label>
+    <select id="locationSelect" aria-label="Select dam location">
+      <option value="">Loading locations...</option>
+    </select>
+  </div>
+
+  <div class="control-group">
+    <label for="startDate">Start Date</label>
+    <input type="date" id="startDate"
+           value="2023-04-01"
+           min="2023-01-01" max="2025-12-31"
+           aria-label="Start date">
+  </div>
+
+  <div class="control-group">
+    <label for="endDate">End Date</label>
+    <input type="date" id="endDate"
+           value="2023-10-31"
+           min="2023-01-01" max="2025-12-31"
+           aria-label="End date">
+  </div>
+
+  <button onclick="updateDashboard()"
+          aria-label="Update charts with selected filters">
+    Update Charts
+  </button>
+
+</nav>
+
+<!-- ADA: specific error message -->
+<div id="error-msg" role="alert" aria-live="assertive"></div>
+
+<!-- Tooltip — ADA: aria-live so screen readers announce changes -->
+<div id="tooltip" role="tooltip" aria-live="polite"></div>
+
+<main role="main">
+
+  <!-- Chart 1: Fish Passage -->
+  <div class="card">
+    <h2>Adult Salmon Passage</h2>
+    <p class="subtitle">
+      Daily fish counts at selected dam —
+      Source: Columbia River DART (CBR)
+    </p>
+
+    <div class="stats-bar" id="fish-stats"></div>
+
+    <!-- ADA: SVG has role=img and aria-label updated dynamically -->
+    <div class="chart-container">
+      <div id="fish-chart" class="loading">
+        Select a location and click Update Charts
+      </div>
+    </div>
+
+    <!-- ADA: legend uses both color AND line style -->
+    <div class="legend" id="fish-legend" role="list"
+         aria-label="Species color legend"></div>
+
+    <!-- ADA: data table alternative -->
+    <button class="data-table-toggle"
+            onclick="toggleTable('fish-table')"
+            aria-expanded="false"
+            aria-controls="fish-table">
+      View data as table
+    </button>
+    <div class="data-table" id="fish-table"
+         aria-label="Fish passage data table"></div>
+  </div>
+
+  <!--  Chart 2: Temperature -->
+  <div class="card">
+    <h2>Water Temperature</h2>
+    <p class="subtitle">
+      Daily average °C at selected dam —
+      Critical threshold: 20°C (lethal for Chinook salmon)
+    </p>
+
+    <div class="stats-bar" id="temp-stats"></div>
+
+    <div class="chart-container">
+      <div id="temp-chart" class="loading">
+        Select a location and click Update Charts
+      </div>
+    </div>
+
+    <button class="data-table-toggle"
+            onclick="toggleTable('temp-table')"
+            aria-expanded="false"
+            aria-controls="temp-table">
+      View data as table
+    </button>
+    <div class="data-table" id="temp-table"
+         aria-label="Temperature data table"></div>
+  </div>
+
+  <!-- Chart 3: River Flow -->
+  <div class="card">
+    <h2>River Flow (Outflow)</h2>
+    <p class="subtitle">
+      Daily average outflow in CFS —
+      Outflow = turbines + spill + fish ladders combined
+    </p>
+
+    <div class="stats-bar" id="flow-stats"></div>
+
+    <div class="chart-container">
+      <div id="flow-chart" class="loading">
+        Select a location and click Update Charts
+      </div>
+    </div>
+
+    <button class="data-table-toggle"
+            onclick="toggleTable('flow-table')"
+            aria-expanded="false"
+            aria-controls="flow-table">
+      View data as table
+    </button>
+    <div class="data-table" id="flow-table"
+         aria-label="River flow data table"></div>
+  </div>
+
+</main>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// app.js — D3.js Dashboard
+//
+// Architecture:
+//   1. Load locations from API → populate dropdown
+//   2. On "Update Charts" click → fetch all 3 data types
+//   3. Draw D3 charts with ADA features
+//
+// ADA implementations:
+//   . SVG aria-label updated on every filter change
+//   . Color + line style for species (not color alone)
+//   . Native HTML controls (keyboard accessible by default)
+//   . Visible focus indicators via CSS
+//   . Data table alternative for every chart
+//   . Specific error messages
+//   . 20°C threshold labeled in text not just color
+// ═══════════════════════════════════════════════════════════════
+
+const API = "http://localhost:8000";
+
+// ── Chart dimensions ──────────────────────────────────────────
+const margin = { top: 20, right: 40, bottom: 50, left: 80 };
+const W      = 900;
+const H      = 280;
+const width  = W - margin.left - margin.right;
+const height = H - margin.top  - margin.bottom;
+
+// ── Species colors + dash patterns (ADA: not color alone) ─────
+const SPECIES_STYLES = {
+  "Chinook Spring": { color: "#2E75B6", dash: "0",     label: "Chinook Spring" },
+  "Chinook Fall":   { color: "#E67E22", dash: "8,4",   label: "Chinook Fall"   },
+  "Steelhead":      { color: "#27AE60", dash: "2,4",   label: "Steelhead"      },
+  "Sockeye":        { color: "#E74C3C", dash: "8,4,2,4", label: "Sockeye"      },
+};
+
+// ── Tooltip ───────────────────────────────────────────────────
+const tooltip = document.getElementById("tooltip");
+
+function showTooltip(event, html) {
+  tooltip.innerHTML = html;
+  tooltip.style.display = "block";
+  tooltip.style.left = (event.clientX + 14) + "px";
+  tooltip.style.top  = (event.clientY - 28) + "px";
+}
+
+function hideTooltip() {
+  tooltip.style.display = "none";
+}
+
+// ── Error message ─────────────────────────────────────────────
+function showError(msg) {
+  const el = document.getElementById("error-msg");
+  el.textContent = msg;
+  el.style.display = "block";
+}
+
+function clearError() {
+  const el = document.getElementById("error-msg");
+  el.style.display = "none";
+}
+
+// ── Toggle data table (ADA alternative) ──────────────────────
+function toggleTable(id) {
+  const el  = document.getElementById(id);
+  const btn = el.previousElementSibling;
+  const open = el.style.display === "block";
+  el.style.display = open ? "none" : "block";
+  btn.setAttribute("aria-expanded", !open);
+  btn.textContent  = open ? "View data as table" : "Hide data table";
+}
+
+// ── Load locations into dropdown ──────────────────────────────
+async function loadLocations() {
+  try {
+    const resp = await fetch(`${API}/api/locations`);
+    const data = await resp.json();
+
+    const sel = document.getElementById("locationSelect");
+    sel.innerHTML = "";
+
+    data.locations.forEach(loc => {
+      const opt   = document.createElement("option");
+      opt.value   = loc;
+      opt.text    = loc;
+      sel.appendChild(opt);
+    });
+
+    // Auto-load Bonneville on startup
+    updateDashboard();
+
+  } catch (e) {
+    showError("Cannot connect to API. Make sure main.py is running.");
+  }
+}
+
+// ── Create SVG canvas ─────────────────────────────────────────
+function createSVG(containerId, ariaLabel) {
+  d3.select(`#${containerId}`).selectAll("*").remove();
+
+  const svg = d3.select(`#${containerId}`)
+    .append("svg")
+    .attr("viewBox", `0 0 ${W} ${H}`)
+    .style("width",  "100%")
+    .style("height", "auto")
+    // ADA: marks SVG as image for screen readers
+    .attr("role",       "img")
+    .attr("aria-label", ariaLabel)
+    .append("g")
+    .attr("transform", `translate(${margin.left},${margin.top})`);
+
+  return svg;
+}
+
+// ── Draw Fish Passage Chart ───────────────────────────────────
+function drawFishChart(data, location, start, end) {
+  if (!data.length) {
+    document.getElementById("fish-chart").innerHTML =
+      '<p class="loading">No fish passage data for this period.</p>';
+    return;
+  }
+
+  // Group data by species
+  const bySpecies = {};
+  data.forEach(d => {
+    if (!bySpecies[d.species]) bySpecies[d.species] = [];
+    bySpecies[d.species].push({
+      date:  new Date(d.date),
+      value: d.count
+    });
+  });
+
+  // ADA: aria-label describes the chart content
+  const ariaLabel = (
+    `Multi-line chart showing daily adult salmon passage counts ` +
+    `at ${location} from ${start} to ${end} for 4 species: ` +
+    `Chinook Spring, Chinook Fall, Steelhead, and Sockeye`
+  );
+
+  const svg = createSVG("fish-chart", ariaLabel);
+
+  // Scales
+  const allDates  = data.map(d => new Date(d.date));
+  const allCounts = data.map(d => d.count);
+
+  const xScale = d3.scaleTime()
+    .domain(d3.extent(allDates))
+    .range([0, width]);
+
+  const yScale = d3.scaleLinear()
+    .domain([0, d3.max(allCounts) * 1.1])
+    .range([height, 0]);
+
+  // Grid lines
+  svg.append("g")
+    .attr("class", "grid")
+    .call(d3.axisLeft(yScale).ticks(5)
+      .tickSize(-width).tickFormat(""));
+
+  // Axes
+  svg.append("g")
+    .attr("class", "axis")
+    .attr("transform", `translate(0,${height})`)
+    .call(d3.axisBottom(xScale)
+      .ticks(6)
+      .tickFormat(d3.timeFormat("%b %Y")));
+
+  svg.append("g")
+    .attr("class", "axis")
+    .call(d3.axisLeft(yScale)
+      .ticks(5)
+      .tickFormat(d => d >= 1000 ? `${(d/1000).toFixed(0)}k` : d));
+
+  // Y axis label
+  svg.append("text")
+    .attr("transform", "rotate(-90)")
+    .attr("y", -65)
+    .attr("x", -height / 2)
+    .attr("text-anchor", "middle")
+    .attr("fill", "#666")
+    .attr("font-size", "11px")
+    .attr("font-family", "Arial")
+    .text("Daily Fish Count");
+
+  // Line generator
+  const line = d3.line()
+    .x(d => xScale(d.date))
+    .y(d => yScale(d.value))
+    .defined(d => d.value !== null);
+
+  // Draw one line per species
+  // ADA: each line has unique color AND dash pattern
+  Object.entries(bySpecies).forEach(([species, values]) => {
+    const style = SPECIES_STYLES[species] || { color: "#999", dash: "0" };
+
+    svg.append("path")
+      .datum(values)
+      .attr("class", "chart-line")
+      .attr("d", line)
+      .attr("stroke",           style.color)
+      .attr("stroke-dasharray", style.dash)
+      // ADA: each line labeled for screen readers
+      .attr("aria-label", `${species} passage counts`);
+  });
+
+  // Invisible overlay for tooltips
+  const bisect = d3.bisector(d => d.date).left;
+
+  svg.append("rect")
+    .attr("width",  width)
+    .attr("height", height)
+    .attr("fill",   "none")
+    .attr("pointer-events", "all")
+    .on("mousemove", (event) => {
+      const mouseX = d3.pointer(event)[0];
+      const date   = xScale.invert(mouseX);
+
+      // Find closest data point across all species
+      let html = `<div class="tip-date">${d3.timeFormat("%b %d, %Y")(date)}</div>`;
+
+      Object.entries(bySpecies).forEach(([species, values]) => {
+        const i   = bisect(values, date, 1);
+        const d0  = values[i - 1];
+        const d1  = values[i];
+        if (!d0) return;
+        const d   = d1 && Math.abs(date - d1.date) < Math.abs(date - d0.date) ? d1 : d0;
+        const style = SPECIES_STYLES[species] || { color: "#999" };
+        html += `<div style="color:${style.color}">
+          ${species}: <strong>${d.value.toLocaleString()}</strong>
+        </div>`;
+      });
+
+      showTooltip(event, html);
+    })
+    .on("mouseleave", hideTooltip);
+
+  // Legend — ADA: color + line style, role=list
+  const legendEl = document.getElementById("fish-legend");
+  legendEl.innerHTML = "";
+
+  Object.entries(SPECIES_STYLES).forEach(([species, style]) => {
+    if (!bySpecies[species]) return;
+    const item = document.createElement("div");
+    item.className = "legend-item";
+    item.setAttribute("role", "listitem");
+
+    // SVG swatch showing the line style
+    item.innerHTML = `
+      <svg width="24" height="12" aria-hidden="true">
+        <line x1="0" y1="6" x2="24" y2="6"
+          stroke="${style.color}"
+          stroke-width="2"
+          stroke-dasharray="${style.dash}"/>
+      </svg>
+      ${style.label}
+    `;
+    legendEl.appendChild(item);
+  });
+
+  // Build data table (ADA alternative)
+  buildFishTable(data, location);
+
+  // Stats
+  const totals = {};
+  data.forEach(d => {
+    totals[d.species] = (totals[d.species] || 0) + d.count;
+  });
+
+  const statsEl = document.getElementById("fish-stats");
+  statsEl.innerHTML = Object.entries(totals)
+    .map(([sp, total]) => `
+      <div class="stat">
+        <span class="stat-label">${sp}</span>
+        <span class="stat-value">${total.toLocaleString()}</span>
+      </div>
+    `).join("");
+}
+
+// ── Draw Temperature Chart ────────────────────────────────────
+function drawTempChart(data, location, start, end) {
+  if (!data.length) {
+    document.getElementById("temp-chart").innerHTML =
+      '<p class="loading">No temperature data for this period. ' +
+      'Sensors are active April–October only.</p>';
+    return;
+  }
+
+  const ariaLabel = (
+    `Line chart showing daily water temperature in Celsius ` +
+    `at ${location} from ${start} to ${end}. ` +
+    `A red dashed line marks the 20°C critical threshold for Chinook salmon.`
+  );
+
+  const svg = createSVG("temp-chart", ariaLabel);
+
+  const parsed = data.map(d => ({
+    date:  new Date(d.date),
+    value: d.value
+  }));
+
+  const xScale = d3.scaleTime()
+    .domain(d3.extent(parsed, d => d.date))
+    .range([0, width]);
+
+  const yMax = Math.max(d3.max(parsed, d => d.value) * 1.1, 22);
+
+  const yScale = d3.scaleLinear()
+    .domain([0, yMax])
+    .range([height, 0]);
+
+  // Grid
+  svg.append("g")
+    .attr("class", "grid")
+    .call(d3.axisLeft(yScale).ticks(5)
+      .tickSize(-width).tickFormat(""));
+
+  // Axes
+  svg.append("g")
+    .attr("class", "axis")
+    .attr("transform", `translate(0,${height})`)
+    .call(d3.axisBottom(xScale).ticks(6)
+      .tickFormat(d3.timeFormat("%b %Y")));
+
+  svg.append("g")
+    .attr("class", "axis")
+    .call(d3.axisLeft(yScale).ticks(5)
+      .tickFormat(d => `${d}°C`));
+
+  // Y label
+  svg.append("text")
+    .attr("transform", "rotate(-90)")
+    .attr("y", -65).attr("x", -height / 2)
+    .attr("text-anchor", "middle")
+    .attr("fill", "#666").attr("font-size", "11px")
+    .attr("font-family", "Arial")
+    .text("Temperature (°C)");
+
+  // Temperature line — blue
+  const line = d3.line()
+    .x(d => xScale(d.date))
+    .y(d => yScale(d.value));
+
+  svg.append("path")
+    .datum(parsed)
+    .attr("class", "chart-line")
+    .attr("d", line)
+    .attr("stroke", "#2E75B6")
+    .attr("aria-label", "Daily water temperature");
+
+  // 20°C threshold line — red dashed
+  // ADA: labeled in text not just color
+  if (yScale(20) >= 0 && yScale(20) <= height) {
+    svg.append("line")
+      .attr("class", "threshold-line")
+      .attr("x1", 0).attr("x2", width)
+      .attr("y1", yScale(20)).attr("y2", yScale(20))
+      .attr("aria-label", "Critical temperature threshold: 20 degrees Celsius");
+
+    svg.append("text")
+      .attr("class", "threshold-label")
+      .attr("x", width - 4)
+      .attr("y", yScale(20) - 5)
+      .attr("text-anchor", "end")
+      .text("Critical threshold: 20°C (lethal for Chinook)");
+  }
+
+  // Tooltip
+  const bisect = d3.bisector(d => d.date).left;
+
+  svg.append("rect")
+    .attr("width", width).attr("height", height)
+    .attr("fill", "none").attr("pointer-events", "all")
+    .on("mousemove", (event) => {
+      const mouseX = d3.pointer(event)[0];
+      const date   = xScale.invert(mouseX);
+      const i  = bisect(parsed, date, 1);
+      const d0 = parsed[i - 1];
+      const d1 = parsed[i];
+      if (!d0) return;
+      const d = d1 && Math.abs(date - d1.date) < Math.abs(date - d0.date) ? d1 : d0;
+      const warn = d.value >= 20
+        ? '<div style="color:#C00000;font-size:11px">⚠️ Above critical threshold</div>'
+        : "";
+      showTooltip(event, `
+        <div class="tip-date">${d3.timeFormat("%b %d, %Y")(d.date)}</div>
+        <div>Temperature: <strong>${d.value}°C</strong></div>
+        ${warn}
+      `);
+    })
+    .on("mouseleave", hideTooltip);
+
+  // Stats
+  const daysAbove = data.filter(d => d.value >= 20).length;
+  const maxTemp   = Math.max(...data.map(d => d.value));
+
+  document.getElementById("temp-stats").innerHTML = `
+    <div class="stat">
+      <span class="stat-label">Max Temperature</span>
+      <span class="stat-value ${maxTemp >= 20 ? 'warning' : ''}">${maxTemp}°C</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Days Above 20°C</span>
+      <span class="stat-value ${daysAbove > 0 ? 'warning' : ''}">${daysAbove}</span>
+    </div>
+  `;
+
+  buildTempTable(data);
+}
+
+// ── Draw Flow Chart ───────────────────────────────────────────
+function drawFlowChart(data, location, start, end) {
+  if (!data.length) {
+    document.getElementById("flow-chart").innerHTML =
+      '<p class="loading">No flow data for this period.</p>';
+    return;
+  }
+
+  const ariaLabel = (
+    `Line chart showing daily river outflow in cubic feet per second ` +
+    `at ${location} from ${start} to ${end}`
+  );
+
+  const svg = createSVG("flow-chart", ariaLabel);
+
+  const parsed = data.map(d => ({
+    date:  new Date(d.date),
+    value: d.value
+  }));
+
+  const xScale = d3.scaleTime()
+    .domain(d3.extent(parsed, d => d.date))
+    .range([0, width]);
+
+  const yScale = d3.scaleLinear()
+    .domain([0, d3.max(parsed, d => d.value) * 1.1])
+    .range([height, 0]);
+
+  // Grid
+  svg.append("g")
+    .attr("class", "grid")
+    .call(d3.axisLeft(yScale).ticks(5)
+      .tickSize(-width).tickFormat(""));
+
+  // Axes
+  svg.append("g")
+    .attr("class", "axis")
+    .attr("transform", `translate(0,${height})`)
+    .call(d3.axisBottom(xScale).ticks(6)
+      .tickFormat(d3.timeFormat("%b %Y")));
+
+  svg.append("g")
+    .attr("class", "axis")
+    .call(d3.axisLeft(yScale).ticks(5)
+      .tickFormat(d => `${(d/1000).toFixed(0)}k`));
+
+  // Y label
+  svg.append("text")
+    .attr("transform", "rotate(-90)")
+    .attr("y", -65).attr("x", -height / 2)
+    .attr("text-anchor", "middle")
+    .attr("fill", "#666").attr("font-size", "11px")
+    .attr("font-family", "Arial")
+    .text("Outflow (CFS)");
+
+  const line = d3.line()
+    .x(d => xScale(d.date))
+    .y(d => yScale(d.value));
+
+  svg.append("path")
+    .datum(parsed)
+    .attr("class", "chart-line")
+    .attr("d", line)
+    .attr("stroke", "#2E75B6")
+    .attr("aria-label", "Daily river outflow");
+
+  // Tooltip
+  const bisect = d3.bisector(d => d.date).left;
+
+  svg.append("rect")
+    .attr("width", width).attr("height", height)
+    .attr("fill", "none").attr("pointer-events", "all")
+    .on("mousemove", (event) => {
+      const mouseX = d3.pointer(event)[0];
+      const date   = xScale.invert(mouseX);
+      const i  = bisect(parsed, date, 1);
+      const d0 = parsed[i - 1];
+      const d1 = parsed[i];
+      if (!d0) return;
+      const d = d1 && Math.abs(date - d1.date) < Math.abs(date - d0.date) ? d1 : d0;
+      showTooltip(event, `
+        <div class="tip-date">${d3.timeFormat("%b %d, %Y")(d.date)}</div>
+        <div>Outflow: <strong>${d.value.toLocaleString()} CFS</strong></div>
+      `);
+    })
+    .on("mouseleave", hideTooltip);
+
+  // Stats
+  const maxFlow = Math.max(...data.map(d => d.value));
+  const avgFlow = Math.round(data.reduce((s,d) => s + d.value, 0) / data.length);
+
+  document.getElementById("flow-stats").innerHTML = `
+    <div class="stat">
+      <span class="stat-label">Peak Flow</span>
+      <span class="stat-value">${maxFlow.toLocaleString()} CFS</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Average Flow</span>
+      <span class="stat-value">${avgFlow.toLocaleString()} CFS</span>
+    </div>
+  `;
+
+  buildFlowTable(data);
+}
+
+// ── ADA: Build data tables ────────────────────────────────────
+function buildFishTable(data, location) {
+  // Show first 30 rows for brevity
+  const sample = data.slice(0, 30);
+  document.getElementById("fish-table").innerHTML = `
+    <table aria-label="Fish passage counts — same data as chart above">
+      <thead>
+        <tr><th>Date</th><th>Species</th><th>Count</th></tr>
+      </thead>
+      <tbody>
+        ${sample.map(d => `
+          <tr>
+            <td>${d.date}</td>
+            <td>${d.species}</td>
+            <td>${d.count.toLocaleString()}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    </table>
+    <p style="font-size:11px;color:#888;margin-top:4px">
+      Showing first 30 of ${data.length.toLocaleString()} records
+    </p>
+  `;
+}
+
+function buildTempTable(data) {
+  const sample = data.slice(0, 30);
+  document.getElementById("temp-table").innerHTML = `
+    <table aria-label="Water temperature data — same data as chart above">
+      <thead>
+        <tr><th>Date</th><th>Temperature (°C)</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        ${sample.map(d => `
+          <tr>
+            <td>${d.date}</td>
+            <td>${d.value}</td>
+            <td style="color:${d.value >= 20 ? '#C00000' : '#27AE60'}">
+              ${d.value >= 20 ? '⚠️ Critical' : '✓ Safe'}
+            </td>
+          </tr>
+        `).join("")}
+      </tbody>
+    </table>
+  `;
+}
+
+function buildFlowTable(data) {
+  const sample = data.slice(0, 30);
+  document.getElementById("flow-table").innerHTML = `
+    <table aria-label="River flow data — same data as chart above">
+      <thead>
+        <tr><th>Date</th><th>Outflow (CFS)</th></tr>
+      </thead>
+      <tbody>
+        ${sample.map(d => `
+          <tr>
+            <td>${d.date}</td>
+            <td>${d.value.toLocaleString()}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    </table>
+  `;
+}
+
+// ── Main update function ──────────────────────────────────────
+async function updateDashboard() {
+  clearError();
+
+  const location = document.getElementById("locationSelect").value;
+  const start    = document.getElementById("startDate").value;
+  const end      = document.getElementById("endDate").value;
+
+  // ADA: specific error messages
+  if (!location) {
+    showError("Please select a dam location.");
+    return;
+  }
+  if (!start || !end) {
+    showError("Please select both a start and end date.");
+    return;
+  }
+  if (start > end) {
+    showError(
+      `End date (${end}) must be after start date (${start}). ` +
+      `Please adjust your date range.`
+    );
+    return;
+  }
+
+  // Show loading state
+  ["fish-chart", "temp-chart", "flow-chart"].forEach(id => {
+    document.getElementById(id).innerHTML =
+      '<p class="loading">Loading data...</p>';
+  });
+
+  try {
+    // Fetch all 3 data types in parallel
+    const [fishResp, tempResp, flowResp] = await Promise.all([
+      fetch(`${API}/api/fish-passage?location=${encodeURIComponent(location)}&start=${start}&end=${end}`),
+      fetch(`${API}/api/temperature?location=${encodeURIComponent(location)}&start=${start}&end=${end}`),
+      fetch(`${API}/api/river-flow?location=${encodeURIComponent(location)}&start=${start}&end=${end}`)
+    ]);
+
+    const [fishData, tempData, flowData] = await Promise.all([
+      fishResp.json(),
+      tempResp.json(),
+      flowResp.json()
+    ]);
+
+    // Draw charts
+    drawFishChart(fishData.data || [], location, start, end);
+    drawTempChart(tempData.data || [], location, start, end);
+    drawFlowChart(flowData.data || [], location, start, end);
+
+  } catch (e) {
+    showError(
+      "Failed to load data. Make sure main.py is running on port 8000."
+    );
+  }
+}
+
+//Initialize
+loadLocations();
+</script>
+</body>
+</html>

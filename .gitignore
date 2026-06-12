@@ -1,0 +1,13 @@
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+venv/
+
+# Environment variables / secrets
+.env
+*.env
+
+# Old/experimental file
+backend/database1.py
